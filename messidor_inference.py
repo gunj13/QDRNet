@@ -2,8 +2,8 @@
 # evaluate_messidor.py
 #
 # Evaluates trained DRNet on Messidor-2 for cross-dataset benchmarking.
-# Loads precomputed UniverSeg masks from data/mask_cache/messidor/.
-# Run precompute_masks_messidor.py first.
+# Loads precomputed UniverSeg masks from data/universeg_cache/messidor/.
+# Run messidor_precompute_masks.py first.
 #
 # Same preprocessing as APTOS: CLAHE green channel, 512px resize, ImageNet norm.
 # Only gradable images (adjudicated_gradable == 1) are used.
@@ -60,8 +60,7 @@ def clahe_green(pil_img: Image.Image) -> Image.Image:
 class MessidorDataset(Dataset):
     """
     Messidor-2 dataset with precomputed UniverSeg masks.
-    Falls back to zero masks if cache file is missing for an image
-    (prints a warning so you know to rerun precompute_masks_messidor.py).
+    Stop if an expected cache file is missing or malformed.
     Preloads all images into RAM for fast inference.
     """
     def __init__(self, df: pd.DataFrame, img_dir: str, cache_dir: str):
@@ -69,14 +68,13 @@ class MessidorDataset(Dataset):
         self.labels    = self.df["diagnosis"].tolist()
         self.cache_dir = cache_dir
         self.id_codes  = self.df["id_code"].tolist()
-        self._missing  = 0
 
         print(f"  Preloading {len(df)} Messidor-2 images into RAM...", flush=True)
         self.images = []
         for _, row in self.df.iterrows():
             path = os.path.join(img_dir, row["id_code"])
             pil  = clahe_green(Image.open(path).convert("RGB"))
-            self.images.append(pil)
+            self.images.append(pil.resize((C.IMG_SIZE, C.IMG_SIZE), Image.Resampling.BILINEAR))
         print("  Preload done.", flush=True)
 
     def __len__(self):
@@ -89,21 +87,11 @@ class MessidorDataset(Dataset):
         stem      = os.path.splitext(self.id_codes[idx])[0]
         mask_path = os.path.join(self.cache_dir, stem + ".pt")
 
-        if os.path.exists(mask_path):
-            masks = torch.load(mask_path, map_location="cpu", weights_only=True)
-            if masks.shape[-1] != C.MASK_SIZE:
-                masks = F.interpolate(
-                    masks.unsqueeze(0),
-                    size=(C.MASK_SIZE, C.MASK_SIZE),
-                    mode="bilinear", align_corners=False
-                ).squeeze(0)
-        else:
-            if self._missing == 0:
-                print(f"\n  [!] Mask cache missing for {self.id_codes[idx]} "
-                      f"— run precompute_masks_messidor.py first. "
-                      f"Using zero masks for missing entries.")
-            self._missing += 1
-            masks = torch.zeros(5, C.MASK_SIZE, C.MASK_SIZE)
+        masks = torch.load(mask_path, map_location="cpu", weights_only=True)
+        if masks.dtype != torch.float32 or masks.shape != (5, C.MASK_SIZE, C.MASK_SIZE):
+            raise ValueError(f"Invalid mask shape/dtype: {mask_path}")
+        if not torch.isfinite(masks).all() or masks.min() < 0 or masks.max() > 1:
+            raise ValueError(f"Invalid mask probabilities: {mask_path}")
 
         return img, masks, self.labels[idx]
 
@@ -111,15 +99,18 @@ class MessidorDataset(Dataset):
 def save_confusion_matrix(y_true, y_pred, out_path):
     from sklearn.metrics import confusion_matrix
     labels = [f"DR{i}" for i in range(C.NUM_CLASSES)]
-    cm = confusion_matrix(y_true, y_pred, normalize="true")
+    cm     = confusion_matrix(y_true, y_pred, normalize="true")
+    counts = confusion_matrix(y_true, y_pred)   # revision: show counts next to proportions
+    annot  = np.array([[f"{cm[i, j]:.2f}\n({counts[i, j]})" for j in range(cm.shape[1])]
+                       for i in range(cm.shape[0])])
     fig, ax = plt.subplots(figsize=(7, 6))
-    sns.heatmap(cm, annot=True, fmt=".2f", cmap="Blues",
+    sns.heatmap(cm, annot=annot, fmt="", cmap="Blues",
                 xticklabels=labels, yticklabels=labels, ax=ax)
     ax.set_xlabel("Predicted")
     ax.set_ylabel("True")
     ax.set_title("Normalised confusion matrix — Messidor-2")
     plt.tight_layout()
-    plt.savefig(out_path, dpi=150)
+    plt.savefig(out_path, dpi=600)
     plt.close()
     print(f"  Confusion matrix → {out_path}")
 
@@ -150,7 +141,7 @@ def save_roc_curves(y_true, y_probs, out_path):
     ax.set_title(f"ROC curves — Messidor-2  (Macro AUC = {macro_auc:.3f})")
     ax.legend(loc="lower right")
     plt.tight_layout()
-    plt.savefig(out_path, dpi=150)
+    plt.savefig(out_path, dpi=600)
     plt.close()
     print(f"  ROC curves → {out_path}")
     return macro_auc
@@ -172,7 +163,7 @@ def main():
         raise FileNotFoundError(
             f"No checkpoint at {args.ckpt}. Run train.py first.")
 
-    ckpt = torch.load(args.ckpt, map_location=device)
+    ckpt = torch.load(args.ckpt, map_location=device, weights_only=False)
     mode = ckpt.get("mode", "hadamard")
     print(f"Checkpoint: epoch {ckpt['epoch']}, mode={mode}, "
           f"val F1={ckpt['val_metrics']['f1']:.2f}%\n")

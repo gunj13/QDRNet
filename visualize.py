@@ -2,7 +2,7 @@
 # visualize.py — updated for EfficientNet-B0 + 512px setup
 #
 # Usage:
-#   python visualize.py --mode preprocess    # before/after CLAHE, all at 512px, 300dpi
+#   python visualize.py --mode preprocess    # before/after CLAHE, all at 512px, 600dpi
 #   python visualize.py --mode segmentation  # UniverSeg masks for DR2+ images
 #   python visualize.py --mode gradcam       # GradCAM: DR1 DR2 DR3 DR4 DR4 (needs checkpoint)
 
@@ -46,7 +46,7 @@ def visualize_preprocessing(n: int = 5):
     """
     Show n APTOS training images: original vs CLAHE-enhanced.
     Both columns resized to 512x512 so sizes are consistent.
-    Output at 300 DPI for paper inclusion.
+    Output at 600 DPI for paper inclusion.
     Tries to sample one image per DR grade for variety.
     """
     df      = pd.read_csv(os.path.join(C.APTOS_DIR, "train.csv"))
@@ -96,9 +96,9 @@ def visualize_preprocessing(n: int = 5):
 
     plt.tight_layout()
     path = os.path.join(C.OUTPUT_DIR, "preprocessing_samples.png")
-    plt.savefig(path, dpi=300, bbox_inches="tight")
+    plt.savefig(path, dpi=600, bbox_inches="tight")
     plt.close()
-    print(f"  Saved → {path}  (300 DPI, {C.IMG_SIZE}px display)")
+    print(f"  Saved → {path}  (600 DPI, {C.IMG_SIZE}px display)")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -165,7 +165,7 @@ def visualize_segmentation(n: int = 3):
 
     plt.tight_layout()
     path = os.path.join(C.OUTPUT_DIR, "segmentation_maps.png")
-    plt.savefig(path, dpi=300, bbox_inches="tight")
+    plt.savefig(path, dpi=600, bbox_inches="tight")
     plt.close()
     print(f"  Saved → {path}")
 
@@ -218,7 +218,7 @@ def visualize_gradcam():
     GradCAM overlays on exactly 6 test images:
     DR1, DR2, DR3, DR4, DR4 (two severe cases).
     Grades shown: [1, 2, 3, 4, 4] — all with actual DR.
-    Output: 6-row figure at 300 DPI.
+    Output: 6-row figure at 600 DPI.
     """
     from model.classifier import DRNet
     import matplotlib.cm as cm
@@ -229,7 +229,7 @@ def visualize_gradcam():
         return
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    ckpt   = torch.load(ckpt_path, map_location=device)
+    ckpt   = torch.load(ckpt_path, map_location=device, weights_only=False)
     mode   = ckpt.get("mode", "hadamard")
     if mode == "ablation":
         model = DRNet(use_quantum=False)
@@ -322,9 +322,9 @@ def visualize_gradcam():
     plt.tight_layout()
     gcam.remove()
     path = os.path.join(C.OUTPUT_DIR, "gradcam.png")
-    plt.savefig(path, dpi=300, bbox_inches="tight")
+    plt.savefig(path, dpi=600, bbox_inches="tight")
     plt.close()
-    print(f"  Saved → {path}  (300 DPI)")
+    print(f"  Saved → {path}  (600 DPI)")
 
 
 # ─────────────────────────────────────────────────────────────────────────────

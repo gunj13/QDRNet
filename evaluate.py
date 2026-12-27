@@ -16,7 +16,7 @@ from sklearn.metrics import roc_curve, auc
 from sklearn.preprocessing import label_binarize
 
 import config as C
-from data.dataset     import get_loaders
+from data.dataset     import get_test_loader
 from model.classifier import DRNet
 from utils            import compute_metrics, per_class_acc, print_metrics
 from plots            import plot_training_curves
@@ -31,12 +31,12 @@ def main():
     if not os.path.exists(BEST_CKPT):
         raise FileNotFoundError(f"No checkpoint at {BEST_CKPT}. Run train.py first.")
 
-    ckpt = torch.load(BEST_CKPT, map_location=device)
+    ckpt = torch.load(BEST_CKPT, map_location=device, weights_only=False)
     mode = ckpt.get("mode", "hadamard")
     print(f"Checkpoint: epoch {ckpt['epoch']}, mode={mode}, "
           f"val F1={ckpt['val_metrics']['f1']:.2f}%\n")
 
-    _, _, test_loader = get_loaders()
+    test_loader = get_test_loader()
 
     # Rebuild model with the same mode as the checkpoint
     if mode == "ablation":
@@ -61,6 +61,10 @@ def main():
 
     all_probs = np.vstack(all_probs)
 
+    np.save(os.path.join(C.OUTPUT_DIR, "test_labels.npy"), all_labels)
+    np.save(os.path.join(C.OUTPUT_DIR, "test_preds.npy"), all_preds)
+    np.save(os.path.join(C.OUTPUT_DIR, "test_probs.npy"), all_probs)
+
     metrics   = compute_metrics(all_labels, all_preds, C.NUM_CLASSES)
     per_class = per_class_acc(all_labels, all_preds, C.NUM_CLASSES)
     print_metrics(metrics, per_class)
@@ -81,16 +85,19 @@ def main():
 def _save_confusion_matrix(y_true, y_pred):
     from sklearn.metrics import confusion_matrix
     labels = [f"DR{i}" for i in range(C.NUM_CLASSES)]
-    cm = confusion_matrix(y_true, y_pred, normalize="true")
+    cm     = confusion_matrix(y_true, y_pred, normalize="true")
+    counts = confusion_matrix(y_true, y_pred)   # revision: show counts next to proportions
+    annot  = np.array([[f"{cm[i, j]:.2f}\n({counts[i, j]})" for j in range(cm.shape[1])]
+                       for i in range(cm.shape[0])])
     fig, ax = plt.subplots(figsize=(7, 6))
-    sns.heatmap(cm, annot=True, fmt=".2f", cmap="Blues",
+    sns.heatmap(cm, annot=annot, fmt="", cmap="Blues",
                 xticklabels=labels, yticklabels=labels, ax=ax)
     ax.set_xlabel("Predicted")
     ax.set_ylabel("True")
     ax.set_title("Normalised confusion matrix — test set")
     plt.tight_layout()
     path = os.path.join(C.OUTPUT_DIR, "confusion_matrix.png")
-    plt.savefig(path, dpi=150)
+    plt.savefig(path, dpi=600)
     plt.close()
     print(f"  Confusion matrix → {path}")
 
@@ -133,7 +140,7 @@ def _save_roc_curves(y_true, probs):
     ax.set_xlim([0, 1]); ax.set_ylim([0, 1.02])
     plt.tight_layout()
     path = os.path.join(C.OUTPUT_DIR, "roc_curves.png")
-    plt.savefig(path, dpi=150); plt.close()
+    plt.savefig(path, dpi=600); plt.close()
     print(f"  ROC curves → {path}")
 
     print("\n  AUC per class:")

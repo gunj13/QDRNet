@@ -36,7 +36,7 @@ def load_universeg(device):
     model = model.to(device).eval()
     for p in model.parameters():
         p.requires_grad = False
-    print("  UniverSeg v1 loaded (frozen, 1.18M params)")
+    print("  UniverSeg loaded (frozen, 1.18M params)")
     return model
 
 

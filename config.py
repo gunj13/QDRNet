@@ -6,13 +6,13 @@ DATA_ROOT      = "data/raw"
 APTOS_DIR      = os.path.join(DATA_ROOT, "APTOS")
 IDRID_DIR      = os.path.join(DATA_ROOT, "IDRID")
 DRIVE_DIR      = os.path.join(DATA_ROOT, "DRIVE")
-MASK_CACHE_DIR = "data/mask_cache"
+MASK_CACHE_DIR = os.environ.get("QDR_MASK_CACHE", "data/universeg_cache")
 CHECKPOINT_DIR = "checkpoints"
 OUTPUT_DIR     = "outputs"
 
 # ── Image sizes ────────────────────────────────────────────────────────────
 IMG_SIZE  = 512   # changed from 224 — preserves small lesion structure
-MASK_SIZE = 256   # recompute masks at 512 via precompute_masks.py
+MASK_SIZE = 256   # five cached channels at 256 x 256
 
 # ── CLAHE ──────────────────────────────────────────────────────────────────
 CLAHE_CLIP = 2.0
@@ -40,8 +40,8 @@ NUM_Q_LAYERS     = 2
 
 # ── Training ───────────────────────────────────────────────────────────────
 EPOCHS          = 60
-BATCH_SIZE      = 16       # reduced from 16 — 512px images need more VRAM
-NUM_WORKERS     = 0       # 0 on Windows to avoid multiprocess spawn issues
+BATCH_SIZE      = int(os.environ.get("QDR_BATCH_SIZE", 16))
+NUM_WORKERS     = 0
 LEARNING_RATE   = 1e-4
 WEIGHT_DECAY    = 1e-4
 WARMUP_EPOCHS   = 5

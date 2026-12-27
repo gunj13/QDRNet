@@ -5,7 +5,7 @@
 #       → EfficientNetBackbone (with LesionInjectionHook at features[4])
 #       → [B, 1280, 16, 16]
 #
-#   masks [B,5,512,512]
+#   masks [B,5,256,256]
 #       → LightweightAuxNet (GroupNorm)
 #       → [B, 1280, 16, 16]  (same spatial size via interpolation matching)
 #
@@ -40,9 +40,13 @@ from model.quantum_layer import build_interaction_layer
 
 class DRNet(nn.Module):
     def __init__(self, use_quantum: bool = None,
-                 interaction_mode: Optional[str] = None):
+                 interaction_mode: Optional[str] = None, *,
+                 bottleneck_dim=None, use_hook=True, use_cbam=True):
         super().__init__()
 
+        width = C.BOTTLENECK_DIM if bottleneck_dim is None else bottleneck_dim
+        self.use_hook = use_hook
+        self.use_cbam = use_cbam
         self.backbone   = EfficientNetBackbone()
         ch              = self.backbone.out_channels
 
@@ -50,15 +54,15 @@ class DRNet(nn.Module):
         self.fusion     = LesionGuidedAttention(channels=ch,
                                                 reduction=C.CBAM_REDUCTION)
         self.bottleneck = BottleneckProjection(in_channels=ch)
-        self.q_proj     = QuantumProjection()
+        self.q_proj     = QuantumProjection(width)
 
         if use_quantum is False:
             self.interaction = nn.Sequential(
-                nn.Linear(C.BOTTLENECK_DIM, C.BOTTLENECK_DIM), nn.Tanh())
+                nn.Linear(width, width), nn.Tanh())
             print("  Interaction: Linear (classical ablation)")
         else:
             mode = interaction_mode or C.INTERACTION_MODE
-            self.interaction = build_interaction_layer(mode)
+            self.interaction = build_interaction_layer(mode, width)
 
         self.head = nn.Sequential(
             nn.Linear(C.CLASSIFIER_DIM, C.CLASSIFIER_DIM),
@@ -72,24 +76,20 @@ class DRNet(nn.Module):
                 masks: torch.Tensor) -> torch.Tensor:
         """
         fundus: [B, 3, 512, 512]
-        masks:  [B, 5, 512, 512]
+        masks:  [B, 5, 256, 256]
         """
         # Tell the injection hook what the current batch's masks are
         # The hook fires automatically inside backbone.forward()
-        self.backbone.set_mask(masks)
+        self.backbone.set_mask(masks if self.use_hook else None)
 
         feat_a = self.backbone(fundus)   # [B, 1280, 16, 16]
-        feat_b = self.aux_net(masks)     # [B, 1280, H'', W'']
-
-        # Align spatial dims if they differ (they should match via AdaptivePool)
-        if feat_b.shape[-2:] != feat_a.shape[-2:]:
-            feat_b = F.interpolate(feat_b, size=feat_a.shape[-2:],
-                                   mode="bilinear", align_corners=False)
-        
-        # FOR NO CBAM ABLATION: comment out fusion(a,b) and uncomment the fused=feat_a
-        fused  = self.fusion(feat_a, feat_b)     # [B, 1280, 16, 16]    # NORMAL
-        # fused = feat_a    # NO CBAM ABLATION
-
+        fused = feat_a
+        if self.use_cbam:
+            feat_b = self.aux_net(masks)
+            if feat_b.shape[-2:] != feat_a.shape[-2:]:
+                feat_b = F.interpolate(feat_b, size=feat_a.shape[-2:],
+                                       mode="bilinear", align_corners=False)
+            fused = self.fusion(feat_a, feat_b)
 
         z64    = self.bottleneck(fused)           # [B, 64]
         z4     = self.q_proj.project_down(z64)   # [B, 4]

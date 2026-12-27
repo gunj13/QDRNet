@@ -5,7 +5,7 @@
 # # Returns tensors shaped [1, 1, H, W] so they can be stacked directly
 # into the [B, N, C, H, W] format UniverSeg forward() expects.
 
-# CLAHE green channel everywhere — consistent with training pipeline.
+# Grayscale CLAHE for support images. Decode masks in RGB.
 # Resolution: 256x256 (was 128) to preserve small lesion structure.
 
 # FIX 1: _gray_tensor() now uses PIL Image.convert("L") — standard luminosity
@@ -58,9 +58,21 @@ def _gray_tensor(pil_img, size):
     return t.unsqueeze(0).unsqueeze(0)   # [1, 1, H, W]
 
 
+def mask_to_binary(pil_mask):
+    """Binary lesion mask from an IDRiD / DRIVE ground-truth file, at full resolution.
+
+    Mask correction: IDRiD ground truths are red-on-black (255, 0, 0). The old code converted them
+    to grayscale ("L": 0.299·255 = 76) and kept pixels > 127, so EVERY IDRiD lesion mask became empty
+    and UniverSeg received blank support masks. Now the maximum over the colour channels is used,
+    which is 255 for red, white or grayscale masks alike; masks stored as 0/1 are also handled."""
+    a = np.asarray(pil_mask.convert("RGB")).max(axis=2)
+    return a > (127 if a.max() > 1 else 0)
+
+
 def _mask_to_tensor(pil_mask, size):
-    pil_mask = pil_mask.resize((size, size), Image.NEAREST)
-    t = torch.from_numpy((np.array(pil_mask) > 127).astype(np.float32))
+    m = Image.fromarray(mask_to_binary(pil_mask).astype(np.uint8) * 255)
+    m = m.resize((size, size), Image.NEAREST)
+    t = torch.from_numpy((np.array(m) > 127).astype(np.float32))
     return t.unsqueeze(0).unsqueeze(0)   # [1, 1, H, W]
 
 
@@ -86,7 +98,7 @@ def load_idrid_support(lesion_type, size=SEG_SUPPORT_SIZE):
         if not os.path.exists(img_path):
             continue
         img_t  = _gray_tensor(Image.open(img_path), size)
-        mask_t = _mask_to_tensor(Image.open(msk_path).convert("L"), size)
+        mask_t = _mask_to_tensor(Image.open(msk_path), size)
         pairs.append((img_t, mask_t))
     if not pairs:
         raise RuntimeError(f"No valid pairs for IDRID {lesion_type}")
@@ -112,7 +124,7 @@ def load_drive_support(size=SEG_SUPPORT_SIZE):
         img_t  = _gray_tensor(
             Image.open(os.path.join(img_dir, img_files[i])), size)
         mask_t = _mask_to_tensor(
-            Image.open(os.path.join(mask_dir, mask_files[i])).convert("L"), size)
+            Image.open(os.path.join(mask_dir, mask_files[i])), size)
         pairs.append((img_t, mask_t))
     return pairs
 
@@ -131,4 +143,12 @@ def load_all_support_sets():
     sets["vessel"] = load_drive_support()
     print(f"  vessel: {len(sets['vessel']):2d} pairs  "
           f"(std gray L, CLAHE clip={C.CLAHE_CLIP}, {SEG_SUPPORT_SIZE}px)")
+    # safety check: a support set whose masks are all empty silently produces blank lesion maps
+    for k, v in sets.items():
+        pos = [float(m.mean()) for _, m in v]
+        n_empty = sum(p == 0 for p in pos)
+        print(f"  {k:6s}: lesion pixels per support mask {100 * sum(pos) / len(pos):.3f}% on average, "
+              f"{n_empty} empty masks")
+        if n_empty == len(pos):
+            raise RuntimeError(f"All {k} support masks are empty — check the ground-truth files")
     return sets

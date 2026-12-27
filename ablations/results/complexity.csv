@@ -1,0 +1,4 @@
+variant,interaction_params,total_params_M,trainable_params_M,GFLOPs_per_image,interaction_FLOPs,latency_ms_bs1,latency_ms_per_img_bs16,train_step_s_bs16,est_epoch_min,interaction_only_us_bs16,device
+linear,20,6.470,6.470,7.379,32,13.65,8.59,0.485,1.49,211.9,cuda
+hadamard,4,6.470,6.470,7.379,32,12.75,8.70,0.492,1.51,123.5,cuda
+vqc,16,6.470,6.470,7.379,4608,18.87,14.34,0.941,2.89,87267.5,cuda

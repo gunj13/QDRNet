@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-# precompute_masks_messidor.py
+# messidor_precompute_masks.py
 #
 # Generates 5-channel UniverSeg lesion masks for all gradable Messidor-2 images.
 # Identical pipeline to precompute_masks.py — same support sets, same UniverSeg
 # model, same output format ([5, MASK_SIZE, MASK_SIZE] float32 tensor).
 #
-# Run ONCE before evaluate_messidor.py.
+# Run once before messidor_inference.py.
 #
 # Usage:
-#   python precompute_masks_messidor.py
+#   python messidor_precompute_masks.py
 #
-# Output: data/mask_cache/messidor/{id_code_without_ext}.pt
-#   e.g.  data/mask_cache/messidor/20051020_43808_0100_PP.pt
+# Output: data/universeg_cache/messidor/{id_code_without_ext}.pt
+#   e.g.  data/universeg_cache/messidor/20051020_43808_0100_PP.pt
 
 import os
 import torch
@@ -89,8 +89,10 @@ def main():
             errors += 1
 
     print(f"\nDone.  computed={computed}  skipped={skipped}  errors={errors}")
+    if errors:
+        raise RuntimeError(f"Failed to generate {errors} maps. Review errors and start a fresh pass.")
     print(f"Masks saved to: {MESSIDOR_CACHE}")
-    print("Next: python evaluate_messidor.py")
+    print("Next: python messidor_inference.py")
 
 
 if __name__ == "__main__":

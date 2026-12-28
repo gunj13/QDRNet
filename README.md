@@ -1,160 +1,63 @@
-# QDRNet: A Hybrid Quantum-Classical Framework for Diabetic Retinopathy Grading with Lesion-Driven Attention
+# QDRNet
 
-A 5-class DR grading model that combines an EfficientNet-B0 backbone with CBAM attention, UniverSeg-based lesion segmentation masks (MA, HE, HEX, SEX, vessel), and a quantum-classical interaction layer (Hadamard or VQC mode).
+QDRNet grades fundus photographs into five diabetic retinopathy classes. The model in [model/classifier.py](model/classifier.py) combines EfficientNet-B0 with five UniverSeg probability maps (MA, HE, hard exudates, soft exudates and vessels), lesion injection, CBAM fusion and a four-dimensional interaction layer. The supervised segmentation and multi-stage fusion experiments are in [ablations](ablations/).
 
----
+## Train and evaluate with Python
 
-## Project Structure
-
-```
-.
-├── config.py                    # All hyperparameters and paths
-├── train.py                     # Training entry point
-├── evaluate.py                  # Test-set evaluation on APTOS
-├── evaluate_for_bootstrap.py    # Saves raw outputs for CI computation
-├── bootstrap_ci.py              # 95% bootstrap confidence intervals
-├── messidor_inference.py        # Zero-shot evaluation on Messidor-2
-├── messidor_precompute_masks.py # Precompute UniverSeg masks for Messidor-2
-├── precompute_masks.py          # Precompute UniverSeg masks for APTOS
-├── visualize.py                 # Preprocessing / segmentation / GradCAM plots
-├── visualize_aptos_cache.py     # Visual sanity-check of APTOS mask cache
-├── visualize_messidor_cache.py  # Visual sanity-check of Messidor mask cache
-├── visualize_seg_masks.py       # Standalone segmentation mask visualizer
-├── plots.py                     # Training curve helpers
-├── utils.py                     # Metric computation utilities
-├── data/
-│   ├── dataset.py               # PyTorch Dataset + DataLoader factory
-│   └── mask_cache/              # Precomputed .pt mask tensors (generated, not uploaded)
-│       ├── aptos/{train,val,test}/
-│       └── messidor/
-├── model/
-│   ├── backbone.py              # EfficientNet-B0 feature extractor
-│   ├── cbam.py                  # CBAM channel + spatial attention
-│   ├── classifier.py            # Full DRNet model
-│   └── quantum_layer.py         # Hadamard / VQC interaction layer
-├── segmentation/
-│   ├── support_loader.py        # Loads IDRiD / DRIVE support images
-│   └── universeg_wrapper.py     # UniverSeg inference wrapper
-├── checkpoints/                 # Saved model weights (generated, not uploaded)
-└── outputs/                     # Evaluation results and plots (generated, not uploaded)
-```
-
----
-
-## Setup
-
-### 1. Install dependencies
+From the repository root, set up an environment with PyTorch and the project dependencies.
 
 ```bash
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
-### 2. Download and place the datasets
+Use the public APTOS split with 2,930 training, 366 validation and 366 test images. Place the split CSVs and image directories under `data/raw/`, together with the IDRiD and DRIVE support sets. If the APTOS download names the training CSV `train_1.csv`, link or rename it to `train.csv`. Each image directory below should directly contain the images.
 
-The following datasets need to be downloaded manually and placed under `data/raw/`:
+```text
+data/raw/
+  APTOS/
+    train.csv   valid.csv   test.csv
+    train_images/   val_images/   test_images/
+  IDRID/
+    1. Original Images/{a. Training Set,b. Testing Set}/
+    2. All Segmentation Groundtruths/{a. Training Set,b. Testing Set}/
+  DRIVE/training/{images,1st_manual}/
+  MESSIDOR/{messidor_data.csv,images/}     # external evaluation only
+```
 
-| Dataset | Purpose | Expected path |
-|---|---|---|
-| [APTOS 2019](https://www.kaggle.com/datasets/mariaherrerot/aptos2019) | Primary training / evaluation | `data/raw/APTOS/` |
-| [IDRiD](https://ieee-dataport.org/open-access/indian-diabetic-retinopathy-image-dataset-idrid) | UniverSeg lesion support images | `data/raw/IDRID/` |
-| [DRIVE](https://www.kaggle.com/datasets/andrewmvd/drive-digital-retinal-images-for-vessel-extraction) | UniverSeg vessel support images | `data/raw/DRIVE/` |
-| [Messidor-2](https://www.kaggle.com/datasets/mariaherrerot/messidor2preprocess) | Zero-shot evaluation and benchmarking | `data/raw/MESSIDOR/` |
+Download [APTOS 2019](https://www.kaggle.com/datasets/mariaherrerot/aptos2019), [IDRiD](https://www.kaggle.com/datasets/aaryapatel98/indian-diabetic-retinopathy-image-dataset), [DRIVE](https://www.kaggle.com/datasets/andrewmvd/drive-digital-retinal-images-for-vessel-extraction) and [Messidor-2](https://www.kaggle.com/datasets/mariaherrerot/messidor2preprocess).
 
-
----
-
-## Precomputing Segmentation Masks
-
-Masks must be generated **once** before training. This runs UniverSeg over every image and caches the 5-channel lesion tensors to disk so there is no segmentation overhead during training.
-
-**APTOS masks:**
 ```bash
 python precompute_masks.py
-```
-Output: `data/mask_cache/aptos/{train,val,test}/<filename>.pt` — each file is a `float32` tensor of shape `[5, 128, 128]`.
-
-**Messidor-2 masks** (only needed for cross-dataset evaluation):
-```bash
-python messidor_precompute_masks.py
-```
-Output: `data/mask_cache/messidor/<filename>.pt`
-
----
-
-## Training
-
-All configuration (image size, batch size, epochs, quantum mode, etc.) is set in `config.py`.
-
-| Command | Mode |
-|---|---|
-| `python train.py` | Default — Hadamard product interaction |
-| `python train.py --mode vqc` | VQC (variational quantum circuit) interaction |
-| `python train.py --ablation` | Classical linear layer (no quantum interaction) |
-| `python train.py --resume` | Resume training from `checkpoints/last_checkpoint.pt` |
-
-Checkpoints are saved to `checkpoints/`:
-- `best_model.pt` — best validation F1 checkpoint
-- `last_checkpoint.pt` — latest epoch (used for `--resume`)
-- `training_log.pt` — per-epoch train/val metrics
-
----
-
-## Evaluation
-
-### APTOS test set
-
-```bash
+python train.py
 python evaluate.py
 ```
 
-Loads `checkpoints/best_model.pt`, runs inference on the test split, prints per-class metrics, and saves plots to `outputs/`.
+Generate the maps once in `data/universeg_cache/`. IDRiD support annotations are stored as red on black and are decoded accordingly. Regenerate any maps made with earlier versions of this code. The first run downloads the pretrained UniverSeg and EfficientNet weights.
 
-### Bootstrap confidence intervals
+Training defaults to Hadamard mixing. Use `python train.py --mode vqc` for the simulated circuit, `python train.py --ablation` for the linear interaction, or `--resume` with the same mode to continue a run. Training writes to `checkpoints/`. Evaluation loads the best validation-F1 checkpoint and writes figures and predictions to `outputs/`. To evaluate on Messidor-2, run `python messidor_precompute_masks.py` and then `python messidor_inference.py`.
 
-Run after `evaluate.py` (or `eval_for_bootstrap.py`) has written the numpy arrays:
+## Reproduce the paper experiments on Kaggle
 
-```bash
-python bootstrap_ci.py
-```
+The model, training and evaluation code lives in this repository. The experiments live in three notebooks that clone it, so nothing has to be uploaded by hand.
 
-Reads `outputs/test_labels.npy`, `outputs/test_preds.npy`, `outputs/test_probs.npy` and prints 95% CIs for per-class AUC and accuracy.
+1. In Kaggle, import one notebook from [ablations/notebooks](ablations/notebooks/).
+2. Enable internet and a GPU, and attach the inputs listed below.
+3. Select **Run All**.
 
-### Messidor-2 zero-shot evaluation
+The clone cell uses `main` and prints the commit it checked out. Set `REPO_REF` to a tag or commit to pin an exact version.
 
-```bash
-python messidor_inference.py
-# or with a specific checkpoint:
-python messidor_inference.py --ckpt checkpoints/best_model.pt
-```
+| Notebook | Inputs | Recorded APTOS test accuracy |
+|---|---|---|
+| [01 · UniverSeg and grading ablations](ablations/notebooks/01_universeg.ipynb) | APTOS, IDRiD, DRIVE, Messidor-2. Use two T4s. | Hadamard 81.60 ± 0.79%, trained without maps 83.42 ± 0.32% |
+| [02 · Supervised maps, three seeds](ablations/notebooks/02_supervised_three_seeds.ipynb) | APTOS and IDRiD. DRIVE test annotations are optional. | 82.51 ± 1.25% |
+| [03 · Multi-stage lesion attention](ablations/notebooks/03_multistage.ipynb) | APTOS, IDRiD and the full output of notebook 02 | Seed 0: Hadamard 80.87%, linear 79.78% |
 
----
+Notebook 01 saves `qdrnet_masks_v2.zip` and `qdrnet_results.zip` to `/kaggle/working/`. To resume across sessions, attach a previous output containing both. Completed seeds are skipped.
 
-## Outputs
+Notebook 02 writes the supervised map cache that notebook 03 reads, so attach its full output. Notebooks 02 and 03 accept `MODE = "smoke"` for a short GPU check, although notebook 03 still needs the complete cache.
 
-After evaluation, `outputs/` will contain:
+The [result tables](ablations/results/) hold the recorded measurements. Spreads are sample standard deviations across seeds, and single runs show zero.
 
-- `confusion_matrix.png` — normalised confusion matrix
-- `roc_curves.png` — per-class ROC curves
-- `training_curves.png` — loss curve, F1 vs. epoch curves
-- `test_labels.npy`, `test_preds.npy`, `test_probs.npy` — raw arrays for further analysis
+## Other scripts
 
----
-
-## Visualizations
-
-### Preprocessing and segmentation masks
-
-```bash
-python visualize.py --mode preprocess    # before/after CLAHE comparison
-python visualize_seg_masks.py            # UniverSeg mask overlays on IDRID/DRIVE test set
-python visualize_aptos_cache.py          # to display actual masks from APTOS images .pt files
-```
-
-### GradCAM
-
-```bash
-python visualize.py --mode gradcam
-```
-
-This requires `checkpoints/best_model.pt` to exist. It generates GradCAM saliency maps for representative images from each DR grade (DR1–DR4) and saves them to `outputs/`.
-
+`experiment.py` runs a single seeded configuration, for example `python experiment.py --name linear_full --interaction linear --seeds 0 1 2`. After `evaluate.py`, `python bootstrap_ci.py` prints per-class 95% intervals. `python visualize_seg_masks.py` plots UniverSeg predictions against IDRiD and DRIVE annotations.

@@ -1,0 +1,8 @@
+study,seed,condition,images,energy_pct,pointing_fraction,pixel_ap
+supervised_main,0,real,27,3.629915,0.518519,0.052757
+supervised_main,0,zero_at_inference,27,3.971385,0.555556,0.055425
+multistage_hadamard,0,real,27,4.202189,0.407407,0.076720
+multistage_hadamard,0,zero_at_inference,27,3.660320,0.703704,0.065653
+multistage_linear,0,real,27,3.312365,0.407407,0.046866
+multistage_linear,0,zero_at_inference,27,3.966349,0.629630,0.057893
+centre_prior,,prior,27,3.539894,0.444444,0.051872

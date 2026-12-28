@@ -7,7 +7,6 @@ import cv2
 import numpy as np
 import pandas as pd
 import torch
-import torch.nn.functional as F
 from PIL import Image
 from torch.utils.data import Dataset, DataLoader, WeightedRandomSampler
 import torchvision.transforms as T
@@ -58,19 +57,18 @@ class APTOSDataset(Dataset):
             # (PIL is needed so ColorJitter and Resize can work on it)
             pil = _clahe_green(
                 Image.open(os.path.join(img_dir, img_id + ".png")).convert("RGB"))
-            self.images.append(pil)
+            self.images.append(pil.resize((C.IMG_SIZE, C.IMG_SIZE), Image.Resampling.BILINEAR))
 
             # Mask
             mask_path = os.path.join(cache_dir, img_id + ".pt")
-            if os.path.exists(mask_path):
-                m = torch.load(mask_path, map_location="cpu", weights_only=True)
-                if m.shape[-1] != C.MASK_SIZE:
-                    m = F.interpolate(m.unsqueeze(0),
-                                      size=(C.MASK_SIZE, C.MASK_SIZE),
-                                      mode="bilinear",
-                                      align_corners=False).squeeze(0)
-            else:
-                m = torch.zeros(5, C.MASK_SIZE, C.MASK_SIZE)
+            # Strict cache: no missing-file zero fallback, no silent resize.
+            if not os.path.isfile(mask_path):
+                raise FileNotFoundError(f"Required mask missing: {mask_path}")
+            m = torch.load(mask_path, map_location="cpu", weights_only=True)
+            if m.shape != (5, C.MASK_SIZE, C.MASK_SIZE) or m.dtype != torch.float32:
+                raise ValueError(f"Invalid mask shape/dtype: {mask_path}")
+            if not torch.isfinite(m).all() or m.min() < 0 or m.max() > 1:
+                raise ValueError(f"Invalid mask probabilities: {mask_path}")
             self.masks.append(m)
 
         print(f"  [{split}] Preload done.", flush=True)
@@ -106,21 +104,25 @@ def _sample_weights(labels):
     return torch.tensor([total / counts[l] for l in labels], dtype=torch.float32)
 
 
+def _split_dataset(df, folder, split):
+    return APTOSDataset(df, os.path.join(C.APTOS_DIR, folder),
+                        os.path.join(C.MASK_CACHE_DIR, "aptos", split), split)
+
+
+def get_test_loader():
+    df = pd.read_csv(os.path.join(C.APTOS_DIR, "test.csv"))
+    return DataLoader(_split_dataset(df, "test_images", "test"),
+                      batch_size=C.BATCH_SIZE, shuffle=False, num_workers=C.NUM_WORKERS,
+                      pin_memory=True, persistent_workers=C.NUM_WORKERS > 0)
+
+
 def get_loaders():
     train_df = pd.read_csv(os.path.join(C.APTOS_DIR, "train.csv"))
     val_df   = pd.read_csv(os.path.join(C.APTOS_DIR, "valid.csv"))
-    test_df  = pd.read_csv(os.path.join(C.APTOS_DIR, "test.csv"))
-    print(f"  APTOS — train: {len(train_df)}, val: {len(val_df)}, test: {len(test_df)}")
+    print(f"  APTOS — train: {len(train_df)}, val: {len(val_df)}")
 
-    def _ds(df, folder, split):
-        return APTOSDataset(df,
-                            os.path.join(C.APTOS_DIR, folder),
-                            os.path.join(C.MASK_CACHE_DIR, "aptos", split),
-                            split)
-
-    train_ds  = _ds(train_df, "train_images", "train")
-    val_ds    = _ds(val_df,   "val_images",   "val")
-    test_ds   = _ds(test_df,  "test_images",  "test")
+    train_ds  = _split_dataset(train_df, "train_images", "train")
+    val_ds    = _split_dataset(val_df,   "val_images",   "val")
     nw        = C.NUM_WORKERS
 
     train_loader = DataLoader(
@@ -132,7 +134,4 @@ def get_loaders():
     val_loader  = DataLoader(val_ds,   batch_size=C.BATCH_SIZE, shuffle=False,
                              num_workers=nw, pin_memory=True,
                              persistent_workers=(nw > 0))
-    test_loader = DataLoader(test_ds,  batch_size=C.BATCH_SIZE, shuffle=False,
-                             num_workers=nw, pin_memory=True,
-                             persistent_workers=(nw > 0))
-    return train_loader, val_loader, test_loader
+    return train_loader, val_loader, get_test_loader()

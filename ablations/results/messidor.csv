@@ -1,0 +1,2 @@
+configuration,n_seeds,acc_pct_mean,acc_pct_sd,qwk_mean,qwk_sd,macro_f1_pct_mean,macro_f1_pct_sd,macro_auc_pct_mean,macro_auc_pct_sd,referable_sens_pct_mean,referable_sens_pct_sd,referable_spec_pct_mean,referable_spec_pct_sd
+hadamard_full,3,59.77,0.62,0.4783,0.0426,34.03,4.41,76.59,1.98,30.20,5.16,98.26,0.62

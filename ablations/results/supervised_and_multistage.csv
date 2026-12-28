@@ -1,0 +1,6 @@
+study,run,seed,acc_pct,qwk,macro_f1_pct,best_epoch,last_epoch
+supervised_main,specialist_hadamard_e60_b16,0,82.240437,0.876715,64.542999,47,59
+supervised_main,specialist_hadamard_e60_b16,1,81.420765,0.877478,63.623815,50,60
+supervised_main,specialist_hadamard_e60_b16,2,83.879781,0.893978,66.089988,36,48
+multi,multistage_hadamard_d64_e60_b16,0,80.874317,0.872293,63.533925,54,60
+multi,multistage_linear_d64_e60_b16,0,79.781421,0.870050,62.571140,18,30

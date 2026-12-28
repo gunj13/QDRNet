@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "QDRNet: code for lesion-guided diabetic retinopathy grading"
+version: 1.0.0
+license: MIT
+repository-code: "https://github.com/gunj13/QDRNet"
+authors:
+  - given-names: Gunjan
+    family-names: Siddharth
+    affiliation: "Vellore Institute of Technology, Vellore, India"
+  - given-names: P Rishabh
+    family-names: Kumar
+    affiliation: "Vellore Institute of Technology, Vellore, India"
+  - given-names: Naveenkumar
+    family-names: Jayakumar
+    affiliation: "Vellore Institute of Technology, Vellore, India"

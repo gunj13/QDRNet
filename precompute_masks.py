@@ -6,8 +6,8 @@
 # Usage:
 #   python precompute_masks.py
 #
-# Output: data/mask_cache/aptos/{train,val,test}/{id_code}.pt
-#         Each file is a float32 tensor [5, 128, 128]
+# Output: data/universeg_cache/aptos/{train,val,test}/{id_code}.pt
+#         Each file is a float32 tensor [5, 256, 256]
 #
 # Subsequent training runs just load these cached files — no UniverSeg
 # overhead in the training loop at all.
@@ -65,6 +65,8 @@ def process_split(split_name: str, csv_file: str, img_folder: str,
             print(f"\n  [!] Error on {img_id}: {e}")
             errors += 1
 
+    if errors:
+        raise RuntimeError(f"Failed to generate {errors} maps. Review errors and start a fresh pass.")
     print(f"    computed={computed}  skipped={skipped}  errors={errors}")
 
 
@@ -94,7 +96,7 @@ def main():
         process_split(split_name, csv_file, img_folder,
                       universeg_model, support_sets_dev, device)
 
-    print("\nDone. Set USE_MASK_CACHE=True (already default) and run: python train.py")
+    print("\nDone. See README.md for the experiment commands.")
 
 
 if __name__ == "__main__":

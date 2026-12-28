@@ -158,12 +158,12 @@ class BottleneckProjection(nn.Module):
 
 class QuantumProjection(nn.Module):
     """CLASSIFIER_DIM ↔ NUM_QUBITS around the quantum/Hadamard layer."""
-    def __init__(self):
+    def __init__(self, width=C.BOTTLENECK_DIM):
         super().__init__()
         self.down = nn.Sequential(
-            nn.Linear(C.CLASSIFIER_DIM, C.BOTTLENECK_DIM), nn.Tanh())
+            nn.Linear(C.CLASSIFIER_DIM, width), nn.Tanh())
         self.up   = nn.Sequential(
-            nn.Linear(C.BOTTLENECK_DIM, C.CLASSIFIER_DIM), nn.GELU())
+            nn.Linear(width, C.CLASSIFIER_DIM), nn.GELU())
 
     def project_down(self, x):
         return self.down(x)

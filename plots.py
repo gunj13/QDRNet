@@ -40,7 +40,7 @@ def plot_training_curves():
         print("      or run: python plots.py --roc-only")
         return
 
-    log = torch.load(LOG_PATH, map_location="cpu", weights_only=True)
+    log = torch.load(LOG_PATH, map_location="cpu", weights_only=False)
     epochs    = log["epochs"]
     tr_loss   = log["train_loss"]
     vl_loss   = log["val_loss"]
@@ -75,7 +75,7 @@ def plot_training_curves():
 
     plt.tight_layout()
     path = os.path.join(C.OUTPUT_DIR, "training_curves.png")
-    plt.savefig(path, dpi=150); plt.close()
+    plt.savefig(path, dpi=600); plt.close()
     print(f"  Saved → {path}")
 
 
@@ -87,7 +87,7 @@ def plot_roc_curves():
         return
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    ckpt   = torch.load(BEST_CKPT, map_location=device)
+    ckpt   = torch.load(BEST_CKPT, map_location=device, weights_only=False)
     mode   = ckpt.get("mode", "hadamard")
 
     if mode == "ablation":
@@ -148,7 +148,7 @@ def plot_roc_curves():
 
     plt.tight_layout()
     path = os.path.join(C.OUTPUT_DIR, "roc_curves.png")
-    plt.savefig(path, dpi=150); plt.close()
+    plt.savefig(path, dpi=600); plt.close()
     print(f"  Saved → {path}")
 
     # Print AUC summary

@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.ipynb_checkpoints/
+data/raw/
+data/mask_cache*/
+data/universeg_cache/
+outputs/
+/results/
+checkpoints/
+*.pt
+*.pth
+*.npy
+*.safetensors
+*.zip
+.DS_Store

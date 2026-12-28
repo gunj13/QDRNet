@@ -26,6 +26,7 @@ LOG_PATH  = os.path.join(C.CHECKPOINT_DIR, "training_log.pt")
 # Class weights: DR0 is baseline 1.0; DR3/DR4 are rare and severely underweighted
 # _CLASS_WEIGHTS = torch.tensor([1.0, 2.0, 2.5, 5.0, 5.0]) # trial
 _CLASS_WEIGHTS = torch.tensor([1.0, 1.0, 1.0, 1.0, 1.0])
+FREEZE_EPOCHS = 10
 
 
 # ── Loss ──────────────────────────────────────────────────────────────────
@@ -104,6 +105,15 @@ def make_scheduler(optimizer, total_epochs, warmup_epochs):
         milestones=[warmup_epochs])
 
 
+def make_unfrozen_optimizer(model):
+    optimizer = AdamW([
+        {"params": model.backbone.features.parameters(), "lr": C.LEARNING_RATE * 0.1},
+        {"params": [p for n, p in model.named_parameters() if "backbone.features" not in n],
+         "lr": C.LEARNING_RATE},
+    ], weight_decay=C.WEIGHT_DECAY)
+    return optimizer, CosineAnnealingLR(optimizer, T_max=max(1, C.EPOCHS - (FREEZE_EPOCHS + 1)), eta_min=1e-6)
+
+
 # ── Epoch ─────────────────────────────────────────────────────────────────
 
 def run_epoch(model, loader, optimizer, criterion, device, is_train):
@@ -172,7 +182,6 @@ def main():
 
     # Freeze backbone for first 10 epochs so new layers initialise before
     # the pretrained backbone starts adjusting to APTOS
-    FREEZE_EPOCHS = 10
     freeze_backbone(model)
     print(f"  Backbone frozen for first {FREEZE_EPOCHS} epochs")
     backbone_unfrozen = False
@@ -191,16 +200,21 @@ def main():
            "train_f1": [], "val_f1": [], "best_epoch": 0}
 
     if args.resume and os.path.exists(LAST_CKPT):
-        ckpt = torch.load(LAST_CKPT, map_location=device)
+        ckpt = torch.load(LAST_CKPT, map_location=device, weights_only=False)
         model.load_state_dict(ckpt["model_state"])
+        backbone_unfrozen = ckpt.get("backbone_unfrozen", False)
+        if backbone_unfrozen:
+            unfreeze_backbone(model)
+            optimizer, scheduler = make_unfrozen_optimizer(model)
         optimizer.load_state_dict(ckpt["optimizer_state"])
         scheduler.load_state_dict(ckpt["scheduler_state"])
         start_epoch  = ckpt["epoch"] + 1
         best_f1      = ckpt["best_f1"]
         patience_ctr = ckpt.get("patience_ctr", 0)
-        backbone_unfrozen = ckpt.get("backbone_unfrozen", False)
-        if backbone_unfrozen:
-            unfreeze_backbone(model)
+        if "log" in ckpt:
+            log = ckpt["log"]
+        elif os.path.isfile(LOG_PATH):
+            log = torch.load(LOG_PATH, map_location="cpu", weights_only=False)
         print(f"  Resumed from epoch {start_epoch-1}, best F1={best_f1:.2f}%")
 
     print(f"\nTraining epochs {start_epoch}–{C.EPOCHS}\n")
@@ -212,15 +226,7 @@ def main():
         if not backbone_unfrozen and epoch > FREEZE_EPOCHS:
             unfreeze_backbone(model)
             backbone_unfrozen = True
-            optimizer = AdamW([
-                {"params": model.backbone.features.parameters(),
-                 "lr": C.LEARNING_RATE * 0.1},
-                {"params": [p for n, p in model.named_parameters()
-                            if "backbone.features" not in n],
-                 "lr": C.LEARNING_RATE},
-            ], weight_decay=C.WEIGHT_DECAY)
-            scheduler = CosineAnnealingLR(
-                optimizer, T_max=C.EPOCHS - epoch, eta_min=1e-6)
+            optimizer, scheduler = make_unfrozen_optimizer(model)
             print(f"  Ep {epoch}: backbone unfrozen at lr={C.LEARNING_RATE*0.1:.1e}")
 
         tr_loss, tr_m = run_epoch(
@@ -259,6 +265,7 @@ def main():
         torch.save({
             "epoch":              epoch,
             "model_state":        model.state_dict(),
+            "log":                log,
             "optimizer_state":    optimizer.state_dict(),
             "scheduler_state":    scheduler.state_dict(),
             "best_f1":            best_f1,
